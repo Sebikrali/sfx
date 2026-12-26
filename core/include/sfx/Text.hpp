@@ -56,6 +56,7 @@ private:
 
 
 class FontManager {
+    const std::string DEFAULT_FONT = "arial.ttf";
     FT_Library m_ft;
     FT_Face m_face;
     std::unordered_map<char, FontChar> characters;

@@ -41,13 +41,15 @@ int main() {
         auto importedObjects = Import::importAllMeshes("assets/models/sphere.ply");
 
         std::shared_ptr<Shader> shader = std::make_shared<Shader>("assets/shaders/basic.vert", "assets/shaders/basic.frag");
-        std::shared_ptr<Shader> universalShader = std::make_shared<Shader>("assets/shaders/universal.vert", "assets/shaders/universal.frag");
+        std::shared_ptr<Shader> universalShader = std::make_shared<Shader>("assets/shaders/universal.vert", "assets/shaders/universal.frag", scene.lightingDefines);
         std::shared_ptr<Shader> textureShader = std::make_shared<Shader>("assets/shaders/texture.vert", "assets/shaders/texture.frag");
         std::shared_ptr<Shader> lightingShader = std::make_shared<Shader>("assets/shaders/lighting.vert", "assets/shaders/lighting.frag", scene.lightingDefines);
 
-        std::shared_ptr<Shader> textShader = std::make_shared<Shader>("assets/shaders/text.vert", "assets/shaders/text.frag");
+        std::shared_ptr<Shader> defaultShader = Shader::Default();
 
-        std::vector<std::shared_ptr<Shader>> shaders { shader, universalShader, textureShader, lightingShader };
+        std::shared_ptr<Shader> textShader = Shader::TextShader();
+
+        std::vector<std::shared_ptr<Shader>> shaders { shader, universalShader, textureShader, lightingShader, defaultShader };
         
         Texture texture("assets/textures/container.jpg");
         // Material material({0.2f, 0.5f, 0.5f, 0.5f}, {1.0f, 0.0f, 0.0f});
@@ -107,7 +109,7 @@ int main() {
                 .lightMode = renderContext->lightMode,
                 .drawNormalsUVs = renderContext->drawNormalsUVs,
                 .hideMaterialTexture = renderContext->hideMaterialTexture,
-                .flashLight = scene.flashLight
+                .flashLight = scene.flashLight,
             };
 
             for (const auto& s : shaders) {
@@ -118,8 +120,10 @@ int main() {
                 s->setUniform("drawNormalsUVs", uniforms.drawNormalsUVs);
                 s->setUniform("hideMaterialTexture", uniforms.hideMaterialTexture);
                 s->setUniform("flashlight", uniforms.flashLight);
+                s->setUniform("pointLight", scene.pointLights[1]);
             }
 
+            material.use(defaultShader);
             material.use(lightingShader);
             material.use(universalShader);
 
@@ -127,15 +131,19 @@ int main() {
 
             lightCube.draw(shader);
 
-            object.draw(uniforms);
+            // object.draw(uniforms);
 
             texture.use();
-            cube.draw(lightingShader);
-            rect.draw(textureShader);
-            cylinder.draw(lightingShader);
-            sphere.draw(universalShader);
+            // cube.draw(lightingShader);
+            // rect.draw(textureShader);
+            // cylinder.draw(lightingShader);
+            // sphere.draw(universalShader);
+            sphere.draw(defaultShader);
 
             for (const auto& obj : importedObjects) {
+                // NOTE: these objects are all black since they don't automatically have a material
+                obj.shader->use();
+                obj.shader->setUniform("pointLight", scene.pointLights[1]);
                 obj.draw(uniforms);
             }
 

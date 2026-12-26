@@ -1,9 +1,5 @@
 #include "sfx/Text.hpp"
-
-#include "sfx/embed/font_data_arial.h"
-
-const unsigned char* GetEmbeddedFontData_arial() noexcept { return arial_ttf; }
-std::size_t GetEmbeddedFontSize_arial() noexcept { return arial_ttf_len; }
+#include "sfx/AssetManager.hpp"
 
 Text::Text() {
     model = glm::mat4(1.0f);
@@ -218,10 +214,11 @@ FontManager::~FontManager() {
 
 void FontManager::setFont(const std::string& fontPath, uint32_t size) {
     if (fontPath.empty()) {
+        std::span<uint8_t> default_font_data = AssetManager::getFont(DEFAULT_FONT);
         FT_Error err = FT_New_Memory_Face(
             m_ft,
-            reinterpret_cast<const FT_Byte*>(GetEmbeddedFontData_arial()),
-            static_cast<FT_Long>(GetEmbeddedFontSize_arial()),
+            reinterpret_cast<const FT_Byte*>(default_font_data.data()),
+            static_cast<FT_Long>(default_font_data.size()),
             0,
             &m_face);
         if (err) {

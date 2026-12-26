@@ -5,6 +5,7 @@ lib/
 # Output / compiled objects
 out/
 *.spv
+core/assets/*
 
 # clangd stuff
 .cache

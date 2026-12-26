@@ -1,4 +1,4 @@
-#version 450 core
+#version 460 core
 
 in vec3 fragPos;
 in vec3 fragNormal;
@@ -7,11 +7,26 @@ in vec2 fragUV;
 uniform vec3 viewPos;
 
 struct PointLight {
-    vec3 pos;
-    vec3 color;
-    vec3 attenuation;
+    vec4 pos;
+    vec4 color;
+    vec4 attenuation;
 };
-uniform PointLight pointLight;
+struct DirLight {
+    vec4 direction;
+    vec4 color;
+};
+struct SpotLight {
+    vec4 pos;
+    vec4 direction;
+    vec4 color_and_cutoff; // .w = cutoff angle in radians
+};
+layout(std140, binding = BINDING_POINT_LIGHTS) uniform Lights {
+    PointLight pointLights[NUM_POINT_LIGHTS];
+    DirLight dirLights[NUM_DIR_LIGHTS];
+    SpotLight spotLights[NUM_SPOT_LIGHTS];
+};
+
+uniform SpotLight flashlight;
 
 struct Material {
     vec4 coefficients;
@@ -27,6 +42,11 @@ uniform vec2 hideMaterialTexture;
 
 out vec4 color;
 
+
+vec3 calc_pointlight(PointLight light, vec3 n, vec4 matCoeffs);
+vec3 calc_dirlight(DirLight light, vec3 n, vec4 matCoeffs);
+vec3 calc_spotlight(SpotLight light, vec3 n, vec4 matCoeffs);
+
 void main() {
     if (drawNormalsUVs.x == 1.0) {
         color = vec4(normalize(fragNormal), 1.0);
@@ -39,8 +59,10 @@ void main() {
     float mixFactor = 0.5;
     vec4 matCoeffs = material.coefficients;
     vec3 matColor = material.color;
+    // TODO: these should probably not be branches, horrendous performance, use a uniform int + switch statement
     if (hideMaterialTexture.x == 1.0) {
-        matCoeffs = vec4(1.0, 1.0, 0.0, 0.0);
+        // HACK: this should be handled differently, but is dependent on how i use this shader
+        matCoeffs = vec4(0.0, 1.0, 0.0, 1.0);
         matColor = vec3(1.0);
         mixFactor = 1.0;
     }
@@ -59,19 +81,77 @@ void main() {
     }
 
     vec3 norm = normalize(fragNormal);
-    vec3 lightDir = pointLight.pos - fragPos;
+    vec3 light = vec3(.0);
+    // We have a dummy at i=0 of each lighting array, because arrays of dimension 0 are not allowed
+    for (uint i = 1; i < NUM_POINT_LIGHTS; i++) {
+        light += calc_pointlight(pointLights[i], norm, matCoeffs);
+    }
+    for (uint i = 1; i < NUM_DIR_LIGHTS; i++) {
+        light += calc_dirlight(dirLights[i], norm, matCoeffs);
+    }
+    for (uint i = 1; i < NUM_SPOT_LIGHTS; i++) {
+        light += calc_spotlight(spotLights[i], norm, matCoeffs);
+    }
+
+    fragColor += calc_spotlight(flashlight, norm, matCoeffs);
+    color = vec4(fragColor * light, 1.0);
+}
+
+vec3 calc_pointlight(PointLight light, vec3 n, vec4 matCoeffs) {
+    vec3 lightDir = light.pos.xyz - fragPos;
     float dist = length(lightDir);
-    float attenuation = 1.0 / (pointLight.attenuation.x + pointLight.attenuation.y * dist + pointLight.attenuation.z * (dist * dist));
+    float attenuation = 1.0 / (light.attenuation.x + light.attenuation.y * dist + light.attenuation.z * (dist * dist));
     lightDir = normalize(lightDir);
 
-    vec3 ambient = pointLight.color * matCoeffs.x * attenuation;
+    vec3 lightColor = light.color.xyz;
+    vec3 ambient = lightColor * matCoeffs.x * attenuation;
 
-    vec3 diffuse = pointLight.color * (matCoeffs.y * max(dot(lightDir, norm), 0.0)) * attenuation;
+    vec3 diffuse = lightColor * (matCoeffs.y * max(dot(lightDir, n), 0.0)) * attenuation;
 
     vec3 viewDir = normalize(viewPos - fragPos);
-    vec3 reflectDir = reflect(-lightDir, norm);
+    vec3 reflectDir = reflect(-lightDir, n);
     float spec = pow(max(dot(viewDir, reflectDir), 0.0), matCoeffs.w);
-    vec3 specular = pointLight.color * matCoeffs.z * spec * attenuation;
+    vec3 specular = lightColor * matCoeffs.z * spec * attenuation;
 
-    color = vec4((lightMode.x * ambient + lightMode.y * diffuse + lightMode.z * specular) * fragColor, 1.0);
+    return (lightMode.x * ambient + lightMode.y * diffuse + lightMode.z * specular) * material.color;
 }
+
+vec3 calc_dirlight(DirLight light, vec3 n, vec4 matCoeffs) {
+    vec3 lightDir = normalize(light.direction.xyz);
+    vec3 lightColor = light.color.xyz;
+
+    vec3 ambient = lightColor * matCoeffs.x;
+
+    vec3 diffuse = lightColor * (matCoeffs.y * max(dot(lightDir, n), 0.0));
+
+    vec3 viewDir = normalize(viewPos - fragPos);
+    vec3 reflectDir = reflect(-lightDir, n);
+    float spec = pow(max(dot(viewDir, reflectDir), 0.0), matCoeffs.w);
+    vec3 specular = lightColor * matCoeffs.z * spec;
+
+    return (lightMode.x * ambient + lightMode.y * diffuse + lightMode.z * specular) * material.color;
+}
+
+vec3 calc_spotlight(SpotLight light, vec3 n, vec4 matCoeffs) {
+    vec3 lightColor = light.color_and_cutoff.xyz;
+
+    vec3 ambient = lightColor * matCoeffs.x;
+
+    vec3 lightDir = normalize(light.pos.xyz - fragPos);
+    vec3 spotDir = normalize(-light.direction.xyz);
+
+    float theta = dot(lightDir, spotDir);
+    if (theta < light.color_and_cutoff.w) {
+        return lightMode.x * ambient * material.color;
+    }
+
+    vec3 diffuse = lightColor * (matCoeffs.y * max(dot(lightDir, n), 0.0));
+
+    vec3 viewDir = normalize(viewPos - fragPos);
+    vec3 reflectDir = reflect(-lightDir, n);
+    float spec = pow(max(dot(viewDir, reflectDir), 0.0), matCoeffs.w);
+    vec3 specular = lightColor * matCoeffs.z * spec;
+
+    return (lightMode.x * ambient + lightMode.y * diffuse + lightMode.z * specular) * material.color;
+}
+
